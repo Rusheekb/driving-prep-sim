@@ -190,7 +190,11 @@ export function createRuleMonitor(ctx: SimContext): RuleMonitor {
     ctx.events.on('aiBrake', (e) => {
       if (!e.forPlayer || !on('right_of_way')) return;
       const ai = ctx.vehicles.find((v) => v.id === e.vehicleId);
-      if (ai) judgeRightOfWay(ai, e.decel > 5 ? 0.8 : 1.6);
+      if (!ai) return;
+      // Cautious drivers brake early for things that are no threat. It only counts against the
+      // learner if the other car was close enough that it really had to: within about three seconds.
+      if (Math.hypot(ai.x - pv.x, ai.z - pv.z) > ai.speed * 3 + 6) return;
+      judgeRightOfWay(ai, e.decel > 5 ? 0.8 : 1.6);
     }),
   ];
   void unsub;
@@ -241,10 +245,15 @@ export function createRuleMonitor(ctx: SimContext): RuleMonitor {
         }
       }
     }
-    if (!code && (loc.kind === 'lane' || loc.kind === 'parking_strip')) {
+    // (Not while manoeuvring: traffic that arrives during a turn in the road or a parking manoeuvre waits for it.)
+    if (!code && !maneuver && (loc.kind === 'lane' || loc.kind === 'parking_strip')) {
       // Pulled out or changed lanes into the path of a vehicle already travelling in that lane.
       const sameLane = !a.inJunction && a.lane.id === loc.lane.id;
-      if (sameLane && ctx.time - lastLaneChange < 4) code = 'unsafe_lane_change';
+      // Moving in ahead of someone is only unsafe if they are right behind, or close and closing fast.
+      const closing = ai.speed - Math.abs(pv.speed);
+      if (sameLane && ctx.time - lastLaneChange < 4) {
+        if (timeToContact < 1.5 || closing > 3) code = 'unsafe_lane_change';
+      }
       else if (sameLane && ctx.time - establishedSince < 5 && ctx.time - lastSettle > 5) code = 'failed_to_yield_vehicle';
     }
     if (!code) return;

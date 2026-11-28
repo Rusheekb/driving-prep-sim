@@ -178,7 +178,7 @@ sidewalk 2.6 m, crosswalk 3 m, roundabout island radius 7 m + 5 m lane).
 | `src/sim/session.ts` | one drive: owns the `SimContext`, runs the tick, produces the `SessionResult` |
 | `src/rules/` | fault catalogue, the rule monitor ("examiner"), fault text, scoring |
 | `src/scenarios/core.ts`, `steps.ts`, `defs.ts` | scenario engine, step library, the lessons/drills/tests |
-| `src/scenarios/autopilot.ts` | the instructor's driving: demos, and the zero-fault test oracle |
+| `src/scenarios/autopilot.ts`, `maneuverPilot.ts` | the instructor's driving on the road and through the manoeuvres: demos, and the zero-fault test oracle |
 | `src/theory/` | quiz engine; questions generated from profiles + sign library; optional hand-written banks in `banks/` |
 | `src/signs/` | road-sign SVG artwork per country family |
 | `src/render/` | three.js: static town (`world.ts`), vehicles/pedestrians/overlays (`actors.ts`), cameras/mirrors/weather (`renderer.ts`) |
@@ -197,11 +197,31 @@ sidewalk 2.6 m, crosswalk 3 m, roundabout island radius 7 m + 5 m lane).
 
 ### The zero-fault oracle
 
-`src/scenarios/autopilot.test.ts` drives every lesson with the instructor
-autopilot in strict observation mode on both driving sides and asserts that the
-rule monitor records nothing. It is the main guard against the worst kind of
-bug in a teaching tool: accusing a learner of a fault they did not commit. Run
-it after any change to `rules/`, `sim/traffic.ts`, `scenarios/` or `world/`.
+`src/scenarios/autopilot.test.ts` drives every lesson and drill with the
+instructor autopilot in strict observation mode on both driving sides, and the
+full mock test in every region, and asserts that the rule monitor records
+nothing. It is the main guard against the worst kind of bug in a teaching
+tool: accusing a learner of a fault they did not commit. Run it after any
+change to `rules/`, `sim/traffic.ts`, `scenarios/` or `world/`.
+
+`src/scenarios/soak.test.ts` is the wide version — every scenario, every
+region, six traffic seeds (about a thousand drives). It takes several minutes,
+so it is skipped unless asked for: `SOAK=1 npx vitest run src/scenarios/soak.test.ts`.
+Run it before trusting a change to traffic, right of way or the autopilot; a
+fault that shows up in one drive in a hundred is still a learner being blamed
+unfairly somewhere.
+
+When it fails, work out which side is wrong before changing anything. Either
+the instructor made a mistake (fix the autopilot) or the examiner or the AI
+traffic did (fix the rule — a learner would have been blamed too). Both have
+happened. Roundabout paths that meet twice once recorded only one conflict.
+Traffic once took the learner to be on whichever junction path was nearest —
+sometimes one from a different road — and braked hard for a conflict that did
+not exist; it now follows them from the lane they came in on, reads the
+indicator at the mouth of the junction, and judges a moving car by where it
+will be rather than where it is. And the examiner once treated any hard braking
+by another car as proof the learner had failed to give way; it now counts only
+braking by a car that was close enough to need it.
 
 ## 6. Controls (default keyboard map — uses `KeyboardEvent.code`)
 

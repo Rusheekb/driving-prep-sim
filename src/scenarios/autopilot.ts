@@ -39,6 +39,9 @@ function projectOn(c: ConnectorInfo, x: number, z: number): number {
   return at;
 }
 
+/** Speed the instructor settles to while changing lanes, m/s. */
+const LANE_CHANGE_SPEED = 10.5;
+
 export function createAutopilot(session: Session): Autopilot {
   const { ctx, network: net } = session;
   const player = ctx.player;
@@ -57,6 +60,13 @@ export function createAutopilot(session: Session): Autopilot {
   let launchT = 0;
   let wasParked = true;
   let swingOut = false;
+  let lastStep = -1;
+  /** Connector that carries our own lane straight on while a lane change is still pending. */
+  let straightOn: string | null = null;
+  /** Already slowing to give way at the junction ahead. */
+  let holding = false;
+  /** A new step began with the car at a standstill (pulled over, parked): moving off needs the full routine. */
+  let stepStartedStopped = false;
   let junctionKey = '';
   let stoppedAtLine = 0;
   let myStopTime = Infinity;
@@ -119,9 +129,13 @@ export function createAutopilot(session: Session): Autopilot {
           continue;
         } else if (myControl === 'none' && (theirControl === 'stop' || theirControl === 'yield')) continue;
         else if (myControl === 'none' && theirControl === 'none' && !conn.crossesOncoming && node.control !== 'uncontrolled') continue;
+        // Waiting at the front of the opposite queue with a light that lets them go: they are about to set off.
+        if (node.control === 'signal' && otherLane.length - nav.s < 14 && ai.speed < 1.5) return true;
         if (ai.speed < 0.5 && d > 8) continue;
         // Joining their lane takes a bigger gap than crossing it: we come out slower than they are travelling.
-        if (d / Math.max(ai.speed, 2) < (k.kind === 'merge' ? 8.5 : 6.2)) return true;
+        // A car still picking up speed will arrive sooner than its speed now suggests.
+        const arriving = Math.max(ai.speed, ai.accel > 0.3 ? otherLane.speedLimit * 0.9 : 2);
+        if (d / arriving < (k.kind === 'merge' ? 8.5 : 6.2)) return true;
       }
     }
     for (const cw of conn.crosswalks) {
@@ -222,7 +236,8 @@ export function createAutopilot(session: Session): Autopilot {
 
     const onRoad = loc.kind === 'lane' || loc.kind === 'parking_strip';
     // Parked, or taking over from a step that got the car ready: do the full moving-off routine.
-    if (speed < 0.2 && (player.gear !== 'D' || player.handbrake || ctx.time - lastDrive > 0.3)) wasParked = true;
+    if (speed < 0.2 && (player.gear !== 'D' || player.handbrake || ctx.time - lastDrive > 0.3 || stepStartedStopped)) wasParked = true;
+    stepStartedStopped = false;
     lastDrive = ctx.time;
     // Boxed in behind a parked car (after parallel parking): wind the wheel on before moving, then swing out on full lock.
     const boxed = loc.kind === 'parking_strip' && parkedAhead();
@@ -254,7 +269,7 @@ export function createAutopilot(session: Session): Autopilot {
           if (!ai.nav || ai.nav.laneId !== lane.id) continue;
           const gap = loc.s - ai.nav.s;
           // (A car that has stopped behind us is waiting for us to go.)
-          if (gap > -4 && gap < 45 && gap / Math.max(ai.speed, 1) < 6 && !(ai.speed < 0.3 && gap > 2)) return held;
+          if (gap > -4 && gap < 90 && gap / Math.max(ai.speed, 1) < 7 && !(ai.speed < 0.3 && gap > 2)) return held;
         }
         // Fresh look just before going.
         if (ctx.time - player.lastShoulderCheck[roadSide] > 2.5) {
@@ -313,7 +328,9 @@ export function createAutopilot(session: Session): Autopilot {
         const from = loc.lane;
         const to = net.lanes.get(legs[i + 1]!.laneId)!;
         const dir = to.index > from.index ? kerbSide : roadSide;
-        if (lcStage === 0 && s > 5) {
+        // Never start a change that cannot be finished before the junction; the route is re-planned from the next block.
+        const room = from.length - s > Math.min(speed, LANE_CHANGE_SPEED) * (rules.signalMinTimeLaneChangeS + 1.2) + 30;
+        if (lcStage === 0 && s > 5 && room) {
           glance(dir);
           setIndicator(dir);
           lcStart = ctx.time;
@@ -324,23 +341,46 @@ export function createAutopilot(session: Session): Autopilot {
           startLooks([dir]);
           lcStage = 2;
         } else if (lcStage === 2 && ctx.time - player.lastShoulderCheck[dir] < 1 && ctx.time >= lookUntil) {
-          const busy = ctx.vehicles.some((ai) => ai.nav && ai.nav.laneId === to.id && ai.nav.s - s > -20 && ai.nav.s - s < 11);
+          // Room ahead, and behind enough that a faster car is not made to brake.
+          const busy = ctx.vehicles.some((ai) => {
+            if (!ai.nav || ai.nav.laneId !== to.id) return false;
+            const rel = ai.nav.s - s;
+            return rel < 11 && rel > -(ai.speed * 2.6 + 7 + Math.max(0, ai.speed - speed) * 4);
+          });
           if (busy) {
             lcStage = 1;
             lcStart = ctx.time - rules.signalMinTimeLaneChangeS + 1;
             lcBusyAt = ctx.time;
-          } else lcStage = 3;
+          } else if (from.length - s > Math.max(34, speed * 3.2)) lcStage = 3;
+        }
+        // No gap came and the junction is close: give up on this block, cancel the signal and carry straight on.
+        if ((lcStage === 1 || lcStage === 2) && from.length - s < Math.max(34, speed * 3.2)) {
+          lcStage = 0;
+          setIndicator('off');
         }
         if (lcStage === 3) i += 1;
         // Cancel the signal soon after settling into the new lane (never carry it into a junction).
-        established = Math.max(established, ctx.time + 0.5);
+        // (Only while a change is actually under way: otherwise the turn ahead still needs its own signal.)
+        if (lcStage > 0) established = Math.max(established, ctx.time + 0.5);
       } else lcStage = 0;
     } else if (loc.kind === 'junction') {
-      // Roundabout paths overlap, so project onto OUR connector rather than trusting the nearest one.
-      i = legs.findIndex((l) => l.connectorId !== null && net.connectors.get(l.connectorId)!.nodeId === loc.node.id);
-      if (i >= 0) {
+      const own = straightOn ? net.connectors.get(straightOn) : undefined;
+      if (own && own.nodeId === loc.node.id) {
+        // The lane change never happened: stay in our own lane through the junction (never drift across inside it).
+        legs = [
+          { laneId: own.from, connectorId: own.id },
+          { laneId: own.to, connectorId: null },
+        ];
+        i = 0;
         onConn = true;
-        s = projectOn(net.connectors.get(legs[i]!.connectorId!)!, v.x, v.z);
+        s = projectOn(own, v.x, v.z);
+      } else {
+        // Roundabout paths overlap, so project onto OUR connector rather than trusting the nearest one.
+        i = legs.findIndex((l) => l.connectorId !== null && net.connectors.get(l.connectorId)!.nodeId === loc.node.id);
+        if (i >= 0) {
+          onConn = true;
+          s = projectOn(net.connectors.get(legs[i]!.connectorId!)!, v.x, v.z);
+        }
       }
     }
 
@@ -357,7 +397,10 @@ export function createAutopilot(session: Session): Autopilot {
         else {
           // At the mouth of the driveway: give way to everything on the road, then join the lane.
           const road = net.roads.get(first.roadId)!;
+          // Once the nose is out past the kerb line we are committed: stopping there would block the lane.
+          const noseOut = v.z - Math.abs(Math.cos(v.heading)) * HALF < zone.driveway.minZ + 0.4;
           for (const ai of ctx.vehicles) {
+            if (noseOut) break;
             if (!ai.nav || !ai.nav.laneId) continue;
             const l = net.lanes.get(ai.nav.laneId)!;
             if (l.roadId !== road.id) continue;
@@ -390,6 +433,7 @@ export function createAutopilot(session: Session): Autopilot {
     const pendingChange = !onConn && isLaneChange(legs, i);
     const fallback = pendingChange ? lane.connectors.map((id) => net.connectors.get(id)!) : [];
     const conn = leg.connectorId ? net.connectors.get(leg.connectorId)! : (fallback.find((c) => c.turn === 'straight') ?? fallback[0] ?? null);
+    if (!onConn) straightOn = pendingChange && conn ? conn.id : null;
     const node = net.nodes.get(lane.to)!;
     const toEnd = onConn ? 0 : lane.length - s;
 
@@ -399,6 +443,8 @@ export function createAutopilot(session: Session): Autopilot {
     // Someone alongside in the lane we want: ease off to drop in behind them.
     if (ctx.time - lcBusyAt < 2.5) target *= 0.7;
     if (cap !== undefined) target = Math.min(target, cap);
+    // Town blocks are short: ease off so mirror, signal, shoulder check and the move all fit in one.
+    if (lcStage > 0) target = Math.min(target, LANE_CHANGE_SPEED);
     if (conn) {
       const ts = turnSpeed(conn);
       target = onConn ? Math.min(target, ts) : Math.min(target, Math.sqrt(ts * ts + 2 * 1.5 * Math.max(0, toEnd - 3)));
@@ -418,6 +464,7 @@ export function createAutopilot(session: Session): Autopilot {
     }
 
     let lateral = 0;
+    let firmBrake = 0;
     if (!onConn) {
       const frontGap = toEnd - HALF - 0.7;
       /* signals for the turn ahead */
@@ -440,13 +487,16 @@ export function createAutopilot(session: Session): Autopilot {
       if (conn && toEnd < 70) {
         const control = lane.endControl;
         let hold = false;
+        /** Held by other traffic (as opposed to a red light or a stop sign). */
+        let byTraffic = false;
         if (control === 'signal') {
           const state = ctx.signals.getState(node.id, lane.arrivalArm);
           if (state === 'red' || state === 'red_amber') hold = true;
           else if (state === 'amber' && ((speed * speed) / (2 * Math.max(frontGap, 0.1)) < 3.2 || frontGap / Math.max(speed, 1) > ctx.signals.timeToChange(node.id, lane.arrivalArm) - 0.4)) hold = true;
-          else if (toEnd < 30 && blocked(lane, conn)) hold = true;
+          else if (toEnd < 30 && blocked(lane, conn)) hold = byTraffic = true;
         } else if (control === 'stop' && stoppedAtLine < 0.8) hold = true;
-        else if (toEnd < 32 && blocked(lane, conn)) hold = true;
+        // Give way — unless the gap only closed once we were too near the line to stop behind it smoothly.
+        else if (toEnd < 32 && blocked(lane, conn) && (holding || (speed * speed) / (2 * Math.max(frontGap, 0.1)) < 5)) hold = byTraffic = true;
         if ((control === 'stop' || control === 'yield') && !node.roundabout && toEnd < 16 && strict) {
           // Look both ways, and look again if we have been waiting a while.
           const fresh = ctx.time - player.lastShoulderCheck.left < 4 && ctx.time - player.lastShoulderCheck.right < 4;
@@ -457,9 +507,14 @@ export function createAutopilot(session: Session): Autopilot {
           scanned = fresh;
         }
         if (hold && blockedFor > 28) hold = control === 'signal' && ctx.signals.getState(node.id, lane.arrivalArm) !== 'green';
+        holding = hold;
         if (hold) {
+          // A gap that closed late needs firmer braking than the gentle approach profile gives.
+          const need = (speed * speed) / (2 * Math.max(frontGap, 0.3));
+          if (need > 2.2 && speed > 1) firmBrake = clamp(need / 7 + 0.05, 0.3, 0.85);
           target = Math.min(target, stopProfile(frontGap));
-          if (speed < 0.2 && frontGap < 2) blockedFor += 1 / 60;
+          // Only time spent waiting for traffic counts toward giving up on a gap: a long red light is not a stand-off.
+          if (byTraffic && speed < 0.2 && frontGap < 2) blockedFor += 1 / 60;
         }
         if (speed < 0.25 && frontGap < 1.6) {
           stoppedAtLine += 1 / 60;
@@ -531,12 +586,16 @@ export function createAutopilot(session: Session): Autopilot {
 
     const lookAhead = lcStage === 3 ? Math.max(11, speed * 1.3) : clamp(1.5 + speed * 0.6, 2.3, 12);
     const aim = ahead(legs, i, onConn, s, lookAhead, lateral);
-    return { steer: steerToward(aim), ...pedals(target) };
+    return { steer: steerToward(aim), ...(firmBrake > 0 ? { throttle: 0, brake: firmBrake } : pedals(target)) };
   }
 
   return {
     input(): ControlInput {
       cmds.length = 0;
+      if (session.scenario.step !== lastStep) {
+        lastStep = session.scenario.step;
+        if (Math.abs(v.speed) < 0.2) stepStartedStopped = true;
+      }
       const step = session.runtime.step;
       const env = session.runtime.env;
       let out: Partial<ControlInput> = { brake: 1 };

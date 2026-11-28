@@ -183,20 +183,38 @@ export function createTraffic(ctx: SimContext, opts: TrafficOptions = {}): Traff
         lane = loc.lane;
         s = loc.s;
       }
-    } else if (loc.kind === 'junction' && loc.connector) {
-      connector = loc.connector;
-      s = loc.s;
-      // At the mouth of a junction every path out of a lane starts in the same place, so the
-      // nearest one says nothing yet: other drivers read the learner's indicator instead.
-      if (s < 6) {
-        const want = p.indicator === 'left' || p.indicator === 'right' ? p.indicator : 'straight';
-        const signalled = lanes.get(connector.from)!.connectors.map((id) => connectors.get(id)!).find((c) => c.turn === want);
-        if (signalled) {
-          connector = signalled;
-          s = Math.min(s, signalled.length);
+    } else if (loc.kind === 'junction') {
+      // Which way is the learner going? Only paths out of the lane they came in on are possible. At the
+      // mouth they all start in the same place, so other drivers read the indicator; further in, the
+      // car's position tells them.
+      const from = playerLane && playerLane.to === loc.node.id ? playerLane : null;
+      const options = from ? from.connectors.map((id) => connectors.get(id)!) : [];
+      let best: ConnectorInfo | null = null;
+      let bestS = 0;
+      let bestD = Infinity;
+      for (const c of options) {
+        for (let i = 0; i < c.points.length; i++) {
+          const d = (c.points[i]!.x - p.vehicle.x) ** 2 + (c.points[i]!.z - p.vehicle.z) ** 2;
+          if (d < bestD - 1e-6) {
+            bestD = d;
+            best = c;
+            bestS = c.cumulative[i]!;
+          }
         }
       }
+      if (best) {
+        if (bestS < 6) {
+          const want = p.indicator === 'left' || p.indicator === 'right' ? p.indicator : 'straight';
+          best = options.find((c) => c.turn === want) ?? best;
+        }
+        connector = best;
+        s = Math.min(bestS, best.length);
+      } else if (loc.connector) {
+        connector = loc.connector;
+        s = loc.s;
+      }
     }
+    if (lane) playerLane = lane;
     const speed = Math.abs(p.vehicle.speed);
     playerStill = speed < 0.3 ? playerStill + 1 / 60 : 0;
     const waitingAtLine = !!lane && lane.endControl !== 'none' && speed < 0.4 && lane.length - s < 9;
@@ -280,7 +298,8 @@ export function createTraffic(ctx: SimContext, opts: TrafficOptions = {}): Traff
       if (pv.lane && pv.lane.id === otherLane.id && playerStill < 6) {
         const d = otherLane.length - pv.s + k.otherS;
         if (d < 90) {
-          const eta = d / Math.max(pv.speed, 2.5);
+          // Allow for the learner speeding up: a car on a clear road is soon doing most of the limit.
+          const eta = d / Math.max(pv.speed, otherLane.endControl === 'none' ? otherLane.speedLimit * 0.8 : 2.5);
           const arrival = playerArrival.get(otherLane.to) ?? Infinity;
           const has = otherHasPriority(lane, conn, otherLane, null, myEta, eta, arrival, car.arrival);
           if (has && (otherLane.endControl === 'stop' ? arrival < Infinity : eta < gapTime)) return 'giving way to learner';
@@ -310,6 +329,9 @@ export function createTraffic(ctx: SimContext, opts: TrafficOptions = {}): Traff
   }
 
   /* ------------------------------- one vehicle ----------------------------- */
+
+  /** The last lane the learner was driving along (the way they will have entered a junction). */
+  let playerLane: LaneInfo | null = null;
 
   function step(car: Car, dt: number): void {
     const v = car.v;
@@ -456,6 +478,23 @@ export function createTraffic(ctx: SimContext, opts: TrafficOptions = {}): Traff
       if ((o.kind !== 'cone' && o.kind !== 'barrier') || o.hit || Math.hypot(o.obb.x - v.x, o.obb.z - v.z) > look + 8) continue;
       near.push({ obb: { ...o.obb, halfLength: o.obb.halfLength + margin, halfWidth: o.obb.halfWidth + margin }, speed: 0, heading: 0, player: false });
     }
+    /** The learner's (padded) outline `t` seconds from now if they carry on along their lane or turn. */
+    const playerBoxAt = (t: number, base: Obb): Obb => {
+      // Slow, or braking: assume they stay where they are.
+      if (p.speed < 1.5 || p.accel < -1.5) return base;
+      const ds = p.speed * t;
+      if (pv.connector) {
+        const c = pv.connector;
+        const s2 = pv.s + ds;
+        const at = s2 <= c.length ? net.connectorPose(c.id, s2) : net.lanePose(c.to, Math.min(s2 - c.length, lanes.get(c.to)!.length));
+        return { ...base, x: at.x, z: at.z, heading: at.heading };
+      }
+      if (pv.lane) {
+        const run = Math.min(ds, Math.max(0, pv.lane.length - pv.s));
+        return { ...base, x: base.x + Math.sin(pv.lane.heading) * run, z: base.z + Math.cos(pv.lane.heading) * run };
+      }
+      return base;
+    };
     if (near.length) {
       for (let d = half + 0.5; d < look; d += 1.25) {
         let s = nav.s + d;
@@ -471,7 +510,11 @@ export function createTraffic(ctx: SimContext, opts: TrafficOptions = {}): Traff
         }
         let hit = false;
         for (const o of near) {
-          if (!obbContainsPoint(o.obb, pose)) continue;
+          let box = o.obb;
+          // A learner who is crossing or turning will have moved on by the time we arrive: judge by where
+          // they will be then, not where they are now. (Close in, or following them, take them as they are.)
+          if (o.player && d - half > 6 && Math.cos(o.heading - pose.heading) < 0.7) box = playerBoxAt(Math.min(3, (d - half) / Math.max(v.speed, 1)), o.obb);
+          if (!obbContainsPoint(box, pose)) continue;
           const along = Math.max(0, o.speed * Math.cos(o.heading - pose.heading));
           consider(idm(v.speed, v0, d - half - 1.6, along, 1.2), o.player ? 'learner ahead' : 'obstacle', o.player);
           hit = true;

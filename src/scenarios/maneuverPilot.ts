@@ -408,6 +408,15 @@ export function createManeuverPilot(session: Session): ManeuverPilot {
       const t = since();
       const look: LookDir = t < 0.6 ? kerbSide : t < 1.3 ? roadSide : 'ahead';
       if (t < 1.3 || !inGear('D') || !releaseHandbrake()) return hold({ look });
+      // Only start with the road clear both ways: the car will be across both lanes for a while.
+      const here = net.nearestLane(v, 9);
+      const busy = !!here && ctx.vehicles.some((ai) => {
+        const lane = ai.nav?.laneId ? net.lanes.get(ai.nav.laneId) : undefined;
+        if (!lane || lane.roadId !== here.lane.roadId || ai.speed < 0.5) return false;
+        const rel = toLocal({ x: ai.x, z: ai.z, heading: ai.heading }, v);
+        return rel.forward > -8 && rel.forward < Math.max(60, ai.speed * 9);
+      });
+      if (busy && since() < 45) return hold({ look: Math.floor(ctx.time) % 2 ? roadSide : kerbSide });
       next();
     }
     if (phase === 2) {

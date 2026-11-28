@@ -66,6 +66,11 @@ export function findRoute(net: RoadNetwork, fromLaneId: string, toLaneId: string
  * is the neighbouring lane on the same road. Returns null if the nodes are not
  * connected. `startLaneId` picks the starting lane on the first road (default:
  * the kerb-most).
+ *
+ * Lanes are planned over the whole route, the way a good driver does it: as
+ * few lane changes as possible, and each one made in good time — on a stretch
+ * that carries straight on at its far end where there is one, rather than in
+ * the last block before a turn.
  */
 export function routeThroughNodes(net: RoadNetwork, nodeIds: readonly string[], startLaneId?: string): RouteLeg[] | null {
   if (nodeIds.length < 2) return null;
@@ -78,28 +83,61 @@ export function routeThroughNodes(net: RoadNetwork, nodeIds: readonly string[], 
     if (!ids.length) return null;
     hops.push(ids);
   }
-  const legs: RouteLeg[] = [];
+  const H = hops.length;
+  const indexOf = (laneId: string): number => net.lanes.get(laneId)!.index;
+
+  /** How a lane of hop i+1 is best reached: enter hop i in `enter`, leave it from `exit` by `connector`. */
+  interface Arrival {
+    cost: number;
+    via: { enter: string; exit: string; connector: string } | null;
+  }
   // Start in the lane the driver is already in, when it is one of the lanes of the first road.
-  let current = startLaneId && hops[0]!.includes(startLaneId) ? startLaneId : hops[0]![0]!;
-  for (let i = 0; i + 1 < hops.length; i++) {
+  const start = startLaneId && hops[0]!.includes(startLaneId) ? startLaneId : hops[0]![0]!;
+  const reach: Map<string, Arrival>[] = [new Map([[start, { cost: 0, via: null }]])];
+  for (let i = 0; i + 1 < H; i++) {
     const next = new Set(hops[i + 1]!);
-    // Prefer staying in the current lane; otherwise the nearest lane that has the movement.
-    const here = net.lanes.get(current)!;
-    const candidates = [...hops[i]!].sort((a, b) => Math.abs(net.lanes.get(a)!.index - here.index) - Math.abs(net.lanes.get(b)!.index - here.index));
-    let found: { lane: string; connector: string; to: string } | null = null;
-    for (const laneId of candidates) {
-      const conn = net.lanes.get(laneId)!.connectors.map((id) => net.connectors.get(id)!).find((c) => next.has(c.to));
-      if (conn) {
-        found = { lane: laneId, connector: conn.id, to: conn.to };
-        break;
+    const arrivals = new Map<string, Arrival>();
+    for (const [enter, here] of reach[i]!) {
+      // Staying in lane is tried first, so it wins ties.
+      const exits = [...hops[i]!].sort((a, b) => Math.abs(indexOf(a) - indexOf(enter)) - Math.abs(indexOf(b) - indexOf(enter)));
+      for (const exit of exits) {
+        const moves = Math.abs(indexOf(exit) - indexOf(enter));
+        for (const id of net.lanes.get(exit)!.connectors) {
+          const c = net.connectors.get(id)!;
+          if (!next.has(c.to)) continue;
+          // A lane change costs more just before a turn, and marginally more the earlier it is made.
+          const cost = here.cost + moves * (1 + (c.turn !== 'straight' ? 0.5 : 0) + 0.001 * (H - i));
+          const best = arrivals.get(c.to);
+          if (!best || cost < best.cost - 1e-9) arrivals.set(c.to, { cost, via: { enter, exit, connector: c.id } });
+        }
       }
     }
-    if (!found) return null;
-    if (found.lane !== current) legs.push({ laneId: current, connectorId: null });
-    legs.push({ laneId: found.lane, connectorId: found.connector });
-    current = found.to;
+    if (!arrivals.size) return null;
+    reach.push(arrivals);
   }
-  legs.push({ laneId: current, connectorId: null });
+  // Finish in whichever lane is cheapest to arrive in.
+  let last = '';
+  let lastCost = Infinity;
+  for (const [laneId, a] of reach[H - 1]!) {
+    if (a.cost < lastCost - 1e-9) {
+      last = laneId;
+      lastCost = a.cost;
+    }
+  }
+  const steps: { enter: string; exit: string; connector: string }[] = [];
+  for (let i = H - 1, lane = last; i > 0; i--) {
+    const via = reach[i]!.get(lane)!.via!;
+    steps.unshift(via);
+    lane = via.enter;
+  }
+  const legs: RouteLeg[] = [];
+  steps.forEach((st, i) => {
+    // One lane-change leg per lane crossed.
+    const dir = Math.sign(indexOf(st.exit) - indexOf(st.enter));
+    for (let k = indexOf(st.enter); k !== indexOf(st.exit); k += dir) legs.push({ laneId: hops[i]!.find((id) => indexOf(id) === k)!, connectorId: null });
+    legs.push({ laneId: st.exit, connectorId: st.connector });
+  });
+  legs.push({ laneId: last, connectorId: null });
   return legs;
 }
 

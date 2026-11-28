@@ -97,7 +97,8 @@ export function generateScenery(net: RoadNetwork, seed: number): SceneryLayout {
         floors: 2,
       });
       const clearOfLot = (x: number, z: number): boolean =>
-        !(x > zone.rect.minX - 4 && x < zone.rect.maxX + 4 && z > zone.rect.minZ - 4 && z < zone.rect.maxZ + 4) &&
+        // Well clear of the car park: the chase camera sits behind a parked car, beyond the edge, and must not end up inside a canopy.
+        !(x > zone.rect.minX - 13 && x < zone.rect.maxX + 13 && z > zone.rect.minZ - 4 && z < zone.rect.maxZ + 13) &&
         !(x > zone.driveway.minX - 4 && x < zone.driveway.maxX + 4 && z < zone.rect.minZ + 4);
       for (let i = 0; i < 40; i++) {
         const x = rng.range(r.minX + 2.5, r.maxX - 2.5);

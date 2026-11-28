@@ -4,7 +4,8 @@ import { angleDiff, dist, headingOf, rightOf } from '../core/math';
 import type { ConnectorInfo, LaneInfo } from '../core/types';
 import { nodeOutline } from './layout';
 import { type BuiltNetwork, buildRoadNetwork, validateMap } from './network';
-import { findRoute, routeLength, routePolyline, routeThroughNodes } from './routing';
+import { findRoute, isLaneChange, routeLength, routePolyline, routeThroughNodes } from './routing';
+import { generateScenery } from './scenery';
 import { createSignalSystem } from './signals';
 import { TEST_LEFT, TEST_RIGHT } from './testProfiles';
 import { TOWN } from './town';
@@ -100,6 +101,21 @@ describe.each(both)('network (keep %s)', (name, net) => {
     }
   });
 
+  it('plans lane changes in good time, not in the last block before a turn', () => {
+    // Along Main Street and off it at the far end: the turn at A3 needs the other lane.
+    const legs = routeThroughNodes(net, ['E4', 'E3', 'D3', 'C3', 'B3', 'A3', 'A2'])!;
+    expect(legs).not.toBeNull();
+    const changes = legs.map((_, i) => i).filter((i) => isLaneChange(legs, i));
+    expect(changes.length).toBe(1);
+    const at = changes[0]!;
+    expect(net.lanes.get(legs[at]!.laneId)!.roadId).not.toBe('A3-B3');
+    // The block it is made in carries straight on at its far end.
+    expect(net.connectors.get(legs[at + 1]!.connectorId!)!.turn).toBe('straight');
+    // Starting from the lane the driver is already in avoids a pointless change back.
+    const inLane = routeThroughNodes(net, ['C3', 'B3', 'A3', 'A2'], legs[at + 1]!.laneId.replace(/^[A-F]\d-[A-F]\d/, 'B3-C3'))!;
+    expect(inLane.some((_, i) => isLaneChange(inLane, i))).toBe(false);
+  });
+
   it('records symmetric conflicts', () => {
     for (const c of net.connectors.values()) {
       for (const k of c.conflicts) {
@@ -181,6 +197,19 @@ describe.each(both)('network (keep %s)', (name, net) => {
   it('writes a debug SVG', () => {
     mkdirSync('.tmp', { recursive: true });
     writeFileSync(`.tmp/network-${name}.svg`, debugSvg(net));
+  });
+});
+
+describe('scenery', () => {
+  it('keeps trees clear of the car park, where the chase camera sits behind a parked car', () => {
+    const net = buildRoadNetwork(TOWN, TEST_RIGHT);
+    const lot = net.zones.get('test_centre')!.rect;
+    for (const seed of [1, 2, 3]) {
+      for (const t of generateScenery(net, seed).trees) {
+        const near = t.x > lot.minX - 12.5 && t.x < lot.maxX + 12.5 && t.z > lot.minZ - 3.5 && t.z < lot.maxZ + 12.5;
+        expect(near, `tree at ${t.x.toFixed(0)},${t.z.toFixed(0)} (seed ${seed})`).toBe(false);
+      }
+    }
   });
 });
 
