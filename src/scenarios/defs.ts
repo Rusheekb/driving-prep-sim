@@ -4,7 +4,7 @@
  * either side of the road and picks up local rules and vocabulary.
  */
 import type { JurisdictionProfile, PlayerCar, PropDef, ScenarioMeta } from '../core/types';
-import { type BuildEnv, type ScenarioDef, type Step } from './core';
+import { type BuildEnv, type ScenarioDef, type Step, type StepEnv } from './core';
 import {
   bayPark,
   checkMirrors,
@@ -52,11 +52,18 @@ const leaveCarPark = (text: string, firstLaneId: string): Step => ({
   auto: { kind: 'route', legs: () => [{ laneId: firstLaneId, connectorId: null }], stopAt: () => null },
 });
 
+/** Speed the instructor settles to while demonstrating a lane change, m/s. */
+const LANE_CHANGE_SPEED = 10.5;
+
 /** "Move into the left/right lane when it is safe." */
 function laneChange(to: 'centre' | 'kerb', coach?: string): Step {
+  let env: StepEnv | null = null;
+  let speed0 = 0;
   return {
     label: 'Change lanes',
     enter(e) {
+      env = e;
+      speed0 = e.ctx.player.vehicle.speed;
       const kerbSide = e.net.side === 'right' ? 'right' : 'left';
       const side = to === 'kerb' ? kerbSide : kerbSide === 'right' ? 'left' : 'right';
       e.say(`Move into the ${side}-hand lane when it is safe`, 'info');
@@ -72,7 +79,33 @@ function laneChange(to: 'centre' | 'kerb', coach?: string): Step {
     exit(e) {
       e.state.coach = null;
     },
-    auto: { kind: 'wait' },
+    auto: {
+      kind: 'route',
+      // A two-leg route whose first leg has no connector is a lane change.
+      legs() {
+        const cur = env ? currentLane(env) : null;
+        const target = cur ? (to === 'kerb' ? cur.lane.outerNeighbour : cur.lane.innerNeighbour) : null;
+        if (!env || !cur || !target) return null;
+        const net = env.net;
+        const p = env.ctx.player;
+        const straightOn = (laneId: string) => net.lanes.get(laneId)!.connectors.map((id) => net.connectors.get(id)!).find((c) => c.turn === 'straight');
+        // Only start when the change can be finished before the junction: signalling through a junction misleads.
+        const side = (to === 'kerb') === (net.side === 'right') ? 'right' : 'left';
+        const room = cur.lane.length - cur.s > Math.min(p.vehicle.speed, LANE_CHANGE_SPEED) * (env.profile.rules.signalMinTimeLaneChangeS + 1.2) + 30;
+        // …and give up on this block if no gap has come by the time the junction is near.
+        const underWay = p.indicator === side && cur.lane.length - cur.s > 36;
+        if (!room && !underWay) {
+          const ahead = straightOn(cur.lane.id);
+          return ahead ? [{ laneId: cur.lane.id, connectorId: ahead.id }, { laneId: ahead.to, connectorId: null }] : null;
+        }
+        // Carry straight on afterwards, so the instructor never runs out of road.
+        const onward = straightOn(target);
+        return [{ laneId: cur.lane.id, connectorId: null }, ...(onward ? [{ laneId: target, connectorId: onward.id }, { laneId: onward.to, connectorId: null }] : [{ laneId: target, connectorId: null }])];
+      },
+      stopAt: () => null,
+      // Town blocks are short: ease off so the whole routine fits between two junctions.
+      maxSpeed: () => Math.max(LANE_CHANGE_SPEED, speed0 - (env ? env.stepTime : 0)),
+    },
   };
 }
 
@@ -311,14 +344,14 @@ const lessonLaneChanges: ScenarioDef = {
       car: READY,
       steps: [
         ...setOff(),
-        drive({ via: ['A2', 'A3', 'B3'], endS: 12, coach: 'You are heading for the main road. Stay in your lane through the turn.' }),
+        drive({ via: ['A2', 'A3', 'B3'], endS: 4, coach: 'You are heading for the main road. Stay in your lane through the turn.' }),
         laneChange('centre', routine),
-        drive({ via: ['A3', 'B3', 'C3'], endS: 12 }),
+        drive({ via: ['A3', 'B3', 'C3'], endS: 4 }),
         laneChange('kerb', routine),
-        drive({ via: ['B3', 'C3', 'D3'], endS: 12 }),
+        drive({ via: ['B3', 'C3', 'D3'], endS: 4 }),
         laneChange('centre', 'Once more. Remember the signal may not cancel itself after a lane change.'),
         laneChange('kerb'),
-        drive({ via: ['C3', 'D3', 'E3', 'E4'], endS: 16 }),
+        drive({ via: ['C3', 'D3', 'E3', 'F3'], endS: 14 }),
         pullOver(),
         secureCar(),
       ],
@@ -424,7 +457,6 @@ const skillParallel: ScenarioDef = {
     order: 1,
     difficulty: 3,
     defaults: { traffic: 'none', pedestrians: 'none' },
-    hasDemo: false,
   }),
   build({ place }) {
     const lane = place.lane('A4', 'B4');
@@ -456,7 +488,6 @@ function bayScenario(mode: 'reverse' | 'forward'): ScenarioDef {
       order: mode === 'reverse' ? 2 : 3,
       difficulty: mode === 'reverse' ? 3 : 2,
       defaults: { traffic: 'none', pedestrians: 'none' },
-      hasDemo: false,
     }),
     build({ place }) {
       const bayId = mode === 'reverse' ? 'S7' : 'N4';
@@ -493,7 +524,6 @@ const skillThreePoint: ScenarioDef = {
     order: 4,
     difficulty: 3,
     defaults: { traffic: 'none', pedestrians: 'none' },
-    hasDemo: false,
   }),
   build({ place }) {
     const lane = place.lane('E4', 'E5');
@@ -520,7 +550,6 @@ const skillReverse: ScenarioDef = {
     order: 5,
     difficulty: 2,
     defaults: { traffic: 'none', pedestrians: 'none' },
-    hasDemo: false,
   }),
   build({ place }) {
     const lane = place.lane('B4', 'B5');
@@ -543,7 +572,6 @@ const skillEmergency: ScenarioDef = {
     order: 6,
     difficulty: 2,
     defaults: { traffic: 'none', pedestrians: 'none' },
-    hasDemo: false,
   }),
   build({ place }) {
     const lane = place.lane('A5', 'B5');
@@ -585,18 +613,19 @@ function buildTest({ place, profile }: BuildEnv, full: boolean) {
   const t = profile.terms;
 
   // Part 1: town centre, main road, school zone.
-  steps.push(drive({ via: ['D4', 'E4', 'E3', 'D3', 'C3', 'B3', 'B2', 'C2', 'D2'], endS: 14, label: 'Town drive' }));
+  // The kerbside stop is on Maple Street's west end, which has a parking strip: passing traffic is not held up.
+  steps.push(drive({ via: ['D4', 'E4', 'E3', 'D3', 'C3', 'B3', 'A3', 'A2', 'B2'], endS: 14, label: 'Town drive' }));
   if (m.has('curbside_stop') || m.has('reverse_straight')) {
     steps.push(pullOver());
     if (m.has('reverse_straight')) steps.push(selectGearSilently('R'), reverseStraight({ distance: 12 }));
     steps.push(moveOff());
   }
   if (!full) {
-    steps.push(drive({ via: ['C2', 'D2', 'D3', 'D4', 'E4'], endS: 30, label: 'Return' }));
+    steps.push(drive({ via: ['A2', 'B2', 'C2', 'D2', 'D3', 'D4', 'E4'], endS: 6, label: 'Return' }));
   } else {
     // Part 2: roundabout, signals, then the quiet streets for manoeuvres.
     if (m.has('three_point_turn')) {
-      steps.push(drive({ via: ['C2', 'D2', 'E2', 'E3', 'E4', 'E5'], endS: 34, label: 'Roundabout' }), pullOver(), threePointTurn());
+      steps.push(drive({ via: ['A2', 'B2', 'C2', 'D2', 'E2', 'E3', 'E4', 'E5'], endS: 34, label: 'Roundabout' }), pullOver(), threePointTurn());
       steps.push(drive({ via: ['E5', 'E4', 'D4', 'C4', 'B4', 'B5'], endS: 16, label: 'Back streets' }));
       if (m.has('parallel_park')) {
         const lane = place.lane('B4', 'B5');
@@ -605,9 +634,9 @@ function buildTest({ place, profile }: BuildEnv, full: boolean) {
         steps.push(parallelPark({ bay: spot.bay }), moveOff());
       }
       if (m.has('emergency_stop')) steps.push(drive({ via: ['B4', 'B5', 'C5'], endS: 6 }), emergencyStop());
-      steps.push(drive({ via: ['B4', 'B5', 'C5', 'D5', 'D4', 'E4'], endS: 30, label: 'Return' }));
+      steps.push(drive({ via: ['B4', 'B5', 'C5', 'D5', 'D4', 'E4'], endS: 6, label: 'Return' }));
     } else {
-      steps.push(drive({ via: ['C2', 'D2', 'E2', 'E3', 'E4', 'E5', 'D5'], endS: 6, label: 'Roundabout' }));
+      steps.push(drive({ via: ['A2', 'B2', 'C2', 'D2', 'E2', 'E3', 'E4', 'E5', 'D5'], endS: 6, label: 'Roundabout' }));
       if (m.has('emergency_stop')) steps.push(emergencyStop());
       steps.push(drive({ via: ['E5', 'D5', 'C5', 'B5', 'B4'], endS: 16, label: 'Back streets' }));
       if (m.has('parallel_park')) {
@@ -616,13 +645,13 @@ function buildTest({ place, profile }: BuildEnv, full: boolean) {
         props.push(parkedCar(spot.front, 0x3f6fb5), parkedCar(spot.rear, 0x8a8f98));
         steps.push(parallelPark({ bay: spot.bay }), moveOff());
       }
-      steps.push(drive({ via: ['B5', 'B4', 'C4', 'D4', 'E4'], endS: 30, label: 'Return' }));
+      steps.push(drive({ via: ['B5', 'B4', 'C4', 'D4', 'E4'], endS: 6, label: 'Return' }));
     }
   }
 
   // Finish in the car park.
   const mode = m.has('reverse_bay_park') ? 'reverse' : 'forward';
-  const bayId = mode === 'reverse' ? 'N2' : 'N5';
+  const bayId = mode === 'reverse' ? 'N2' : 'S3';
   const final = bayPark({ bay: place.bayObb(bayId), mode });
   const baseEnter = final.enter!;
   final.enter = (e) => {
@@ -661,7 +690,6 @@ function testMeta(profile: JurisdictionProfile | null, full: boolean): ScenarioM
     difficulty: 3,
     assessed: true,
     defaults: { feedback: 'exam', observation: 'strict', traffic: 'normal', pedestrians: 'few' },
-    hasDemo: false,
   });
 }
 

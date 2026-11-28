@@ -48,7 +48,7 @@ export interface StepEnv {
 export type AutoHint =
   | { kind: 'wait' }
   | { kind: 'input'; act(e: StepEnv): Partial<ControlInput> }
-  | { kind: 'route'; legs(): RouteLeg[] | null; stopAt(): { laneId: string; s: number; lateral: number } | null }
+  | { kind: 'route'; legs(): RouteLeg[] | null; stopAt(): { laneId: string; s: number; lateral: number } | null; /** Optional speed cap, m/s. */ maxSpeed?(): number }
   | { kind: 'script'; act(e: StepEnv): Partial<ControlInput> };
 
 export interface Step {

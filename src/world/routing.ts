@@ -64,9 +64,10 @@ export function findRoute(net: RoadNetwork, fromLaneId: string, toLaneId: string
  * the previous turn delivered you into (multi-lane roads), the route contains
  * a LANE-CHANGE leg: a non-final leg with `connectorId: null` whose successor
  * is the neighbouring lane on the same road. Returns null if the nodes are not
- * connected.
+ * connected. `startLaneId` picks the starting lane on the first road (default:
+ * the kerb-most).
  */
-export function routeThroughNodes(net: RoadNetwork, nodeIds: readonly string[]): RouteLeg[] | null {
+export function routeThroughNodes(net: RoadNetwork, nodeIds: readonly string[], startLaneId?: string): RouteLeg[] | null {
   if (nodeIds.length < 2) return null;
   const hops: string[][] = [];
   for (let i = 0; i + 1 < nodeIds.length; i++) {
@@ -78,7 +79,8 @@ export function routeThroughNodes(net: RoadNetwork, nodeIds: readonly string[]):
     hops.push(ids);
   }
   const legs: RouteLeg[] = [];
-  let current = hops[0]![0]!;
+  // Start in the lane the driver is already in, when it is one of the lanes of the first road.
+  let current = startLaneId && hops[0]!.includes(startLaneId) ? startLaneId : hops[0]![0]!;
   for (let i = 0; i + 1 < hops.length; i++) {
     const next = new Set(hops[i + 1]!);
     // Prefer staying in the current lane; otherwise the nearest lane that has the movement.

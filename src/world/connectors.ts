@@ -220,49 +220,7 @@ function positiveAngle(a: number): number {
 /* Conflicts                                                                  */
 /* -------------------------------------------------------------------------- */
 
-interface Scan {
-  /** Where `self` first comes within the conflict distance of `other`, or null. */
-  first: { s: number; otherS: number } | null;
-  /** Closest approach. */
-  minDistSq: number;
-  minS: number;
-  minOtherS: number;
-}
-
 const hit = newPolylineHit();
-
-function scan(self: ConnectorInfo, other: ConnectorInfo): Scan {
-  const limitSq = CONFLICT_DISTANCE * CONFLICT_DISTANCE;
-  const result: Scan = { first: null, minDistSq: Infinity, minS: 0, minOtherS: 0 };
-  let prevDist = Infinity;
-  let prevOtherS = 0;
-  for (let i = 0; i < self.points.length; i++) {
-    const p = self.points[i];
-    nearestOnPolyline(p.x, p.z, other.points, other.cumulative, hit);
-    if (hit.distSq < result.minDistSq) {
-      result.minDistSq = hit.distSq;
-      result.minS = self.cumulative[i];
-      result.minOtherS = hit.s;
-    }
-    const d = Math.sqrt(hit.distSq);
-    if (!result.first && d <= CONFLICT_DISTANCE) {
-      if (i === 0 || prevDist <= d) {
-        result.first = { s: self.cumulative[i], otherS: hit.s };
-      } else {
-        // Interpolate back to where the gap closed to exactly the conflict distance.
-        const t = (prevDist - CONFLICT_DISTANCE) / (prevDist - d);
-        result.first = {
-          s: self.cumulative[i - 1] + (self.cumulative[i] - self.cumulative[i - 1]) * t,
-          otherS: prevOtherS + (hit.s - prevOtherS) * t,
-        };
-      }
-    }
-    prevDist = d;
-    prevOtherS = hit.s;
-    if (hit.distSq > limitSq && result.first) continue;
-  }
-  return result;
-}
 
 function boundsOf(points: readonly Vec2[]): { minX: number; maxX: number; minZ: number; maxZ: number } {
   let minX = Infinity;
@@ -278,11 +236,94 @@ function boundsOf(points: readonly Vec2[]): { minX: number; maxX: number; minZ: 
   return { minX, maxX, minZ, maxZ };
 }
 
+/** One continuous stretch where `self` runs within `CONFLICT_DISTANCE` of `other`. */
+interface Stretch {
+  /** Where `self` enters the stretch. */
+  s: number;
+  sEnd: number;
+  /** The part of `other` it is close to. */
+  otherMin: number;
+  otherMax: number;
+  /** Closest approach within the stretch. */
+  minDistSq: number;
+  minS: number;
+  minOtherS: number;
+}
+
+/**
+ * Every separate stretch of `self` that comes within `CONFLICT_DISTANCE` of `other`. Two paths can meet
+ * more than once — on a roundabout a long way round overlaps another long way round in two places — and
+ * each meeting is its own conflict.
+ */
+function stretches(self: ConnectorInfo, other: ConnectorInfo): Stretch[] {
+  const out: Stretch[] = [];
+  let cur: Stretch | null = null;
+  let prevOtherS = 0;
+  let prevDist = Infinity;
+  for (let i = 0; i < self.points.length; i++) {
+    const p = self.points[i];
+    nearestOnPolyline(p.x, p.z, other.points, other.cumulative, hit);
+    const d = Math.sqrt(hit.distSq);
+    const sHere = self.cumulative[i];
+    if (d <= CONFLICT_DISTANCE) {
+      // The nearest point jumping along the other path means this is a different meeting.
+      if (cur && Math.abs(hit.s - prevOtherS) > 8) {
+        out.push(cur);
+        cur = null;
+      }
+      if (!cur) {
+        let s0 = sHere;
+        if (i > 0 && prevDist > CONFLICT_DISTANCE && isFinite(prevDist)) {
+          // Interpolate back to where the gap closed to exactly the conflict distance.
+          const t = (prevDist - CONFLICT_DISTANCE) / (prevDist - d);
+          s0 = self.cumulative[i - 1] + (sHere - self.cumulative[i - 1]) * t;
+        }
+        cur = { s: s0, sEnd: sHere, otherMin: hit.s, otherMax: hit.s, minDistSq: hit.distSq, minS: sHere, minOtherS: hit.s };
+      }
+      cur.sEnd = sHere;
+      cur.otherMin = Math.min(cur.otherMin, hit.s);
+      cur.otherMax = Math.max(cur.otherMax, hit.s);
+      if (hit.distSq < cur.minDistSq) {
+        cur.minDistSq = hit.distSq;
+        cur.minS = sHere;
+        cur.minOtherS = hit.s;
+      }
+    } else if (cur) {
+      out.push(cur);
+      cur = null;
+    }
+    prevOtherS = hit.s;
+    prevDist = d;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** Where `self` first comes within `CONFLICT_DISTANCE` of the part [from, to] of `other`. */
+function firstReach(self: ConnectorInfo, other: ConnectorInfo, from: number, to: number): number | null {
+  let prevDist = Infinity;
+  for (let i = 0; i < self.points.length; i++) {
+    const p = self.points[i];
+    nearestOnPolyline(p.x, p.z, other.points, other.cumulative, hit);
+    const d = Math.sqrt(hit.distSq);
+    if (d <= CONFLICT_DISTANCE && hit.s >= from - 1.5 && hit.s <= to + 1.5) {
+      if (i === 0 || prevDist <= d || !isFinite(prevDist)) return self.cumulative[i];
+      const t = (prevDist - CONFLICT_DISTANCE) / (prevDist - d);
+      return self.cumulative[i - 1] + (self.cumulative[i] - self.cumulative[i - 1]) * clamp01(t);
+    }
+    prevDist = d;
+  }
+  return null;
+}
+
+const clamp01 = (t: number): number => (t < 0 ? 0 : t > 1 ? 1 : t);
+
 /**
  * Fill in `conflicts` for all connectors of one node. Two connectors that
- * start from different lanes conflict when their centre lines come within
- * `CONFLICT_DISTANCE`. Each side records where IT first reaches that distance
- * (`s`) and where the other does (`otherS`), so the relation is symmetric.
+ * start from different lanes conflict wherever their centre lines come within
+ * `CONFLICT_DISTANCE` — once per separate meeting of the two paths. Each side
+ * records where IT first reaches that distance (`s`) and where the other does
+ * (`otherS`), so the relation is symmetric.
  */
 export function computeConflicts(connectors: readonly BuiltConnector[]): void {
   const boxes = connectors.map((c) => boundsOf(c.info.points));
@@ -301,23 +342,20 @@ export function computeConflicts(connectors: readonly BuiltConnector[]): void {
       ) {
         continue;
       }
-      const ab = scan(a.info, b.info);
-      const baScan = scan(b.info, a.info);
-      if (!ab.first && !baScan.first) continue;
-      const sA = ab.first ? ab.first.s : baScan.first!.otherS;
-      const sB = baScan.first ? baScan.first.s : ab.first!.otherS;
-
-      let kind: 'cross' | 'merge' = 'cross';
-      if (a.info.to === b.info.to) kind = 'merge';
-      else {
-        // Compare directions where the two paths are closest: joining paths run together there.
-        const closest = ab.minDistSq <= baScan.minDistSq ? { sA: ab.minS, sB: ab.minOtherS } : { sA: baScan.minOtherS, sB: baScan.minS };
-        const hA = poseOnPath(a.info.points, a.headings, a.info.cumulative, closest.sA).heading;
-        const hB = poseOnPath(b.info.points, b.headings, b.info.cumulative, closest.sB).heading;
-        if (Math.abs(angleDiff(hA, hB)) <= MERGE_ANGLE) kind = 'merge';
+      for (const st of stretches(a.info, b.info)) {
+        const sA = st.s;
+        const sB = firstReach(b.info, a.info, st.s, st.sEnd) ?? st.otherMin;
+        let kind: 'cross' | 'merge' = 'cross';
+        if (a.info.to === b.info.to) kind = 'merge';
+        else {
+          // Compare directions where the two paths are closest: joining paths run together there.
+          const hA = poseOnPath(a.info.points, a.headings, a.info.cumulative, st.minS).heading;
+          const hB = poseOnPath(b.info.points, b.headings, b.info.cumulative, st.minOtherS).heading;
+          if (Math.abs(angleDiff(hA, hB)) <= MERGE_ANGLE) kind = 'merge';
+        }
+        a.info.conflicts.push({ other: b.info.id, s: sA, otherS: sB, kind });
+        b.info.conflicts.push({ other: a.info.id, s: sB, otherS: sA, kind });
       }
-      a.info.conflicts.push({ other: b.info.id, s: sA, otherS: sB, kind });
-      b.info.conflicts.push({ other: a.info.id, s: sB, otherS: sA, kind });
     }
   }
   for (const c of connectors) c.info.conflicts.sort((p, q) => p.s - q.s || (p.other < q.other ? -1 : 1));

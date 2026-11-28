@@ -135,6 +135,7 @@ export function createRuleMonitor(ctx: SimContext): RuleMonitor {
   let laneId: string | null = null;
   let lastLaneChange = -Infinity;
   let lastLaneChangeDir: 'left' | 'right' | null = null;
+  let pendingSignal: { at: number; side: 'left' | 'right' } | null = null;
   let establishedSince = 0;
   let overT = 0;
   let underLimitT = 0;
@@ -414,7 +415,10 @@ export function createRuleMonitor(ctx: SimContext): RuleMonitor {
           else cheer('good_signal', 40);
         } else if (t.indicator === 'off' || t.indicator === 'hazard') report('no_signal_turn');
         else report('wrong_signal');
-      } else if (turn === 'straight' && (t.indicator === 'left' || t.indicator === 'right') && t.indicatorDist > 20) report('wrong_signal');
+      } else if (turn === 'straight' && (t.indicator === 'left' || t.indicator === 'right') && t.indicatorDist > 20) {
+        // Judged a moment later: it is fine if the signal was for a lane change made just after the junction.
+        pendingSignal = { at: ctx.time, side: t.indicator };
+      }
     }
 
     if (on('positioning') && !node.roundabout && (turn === 'left' || turn === 'right')) {
@@ -512,6 +516,15 @@ export function createRuleMonitor(ctx: SimContext): RuleMonitor {
       }
       laneId = currentId;
       if (currentId) establishedSince = ctx.time;
+    }
+
+    // A signal carried straight through a junction: wrong unless a lane change that way follows promptly.
+    if (pendingSignal) {
+      if (lastLaneChange >= pendingSignal.at && lastLaneChangeDir === pendingSignal.side) pendingSignal = null;
+      else if (ctx.time - pendingSignal.at > 6 || player.indicator !== pendingSignal.side) {
+        pendingSignal = null;
+        if (on('signals')) report('wrong_signal');
+      }
     }
 
     /* ---- approach to the end of the lane ---- */

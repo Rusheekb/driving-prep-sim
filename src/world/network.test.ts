@@ -104,11 +104,16 @@ describe.each(both)('network (keep %s)', (name, net) => {
     for (const c of net.connectors.values()) {
       for (const k of c.conflicts) {
         const other = net.connectors.get(k.other)!;
-        const back = other.conflicts.find((o) => o.other === c.id);
+        // Two paths can meet more than once (roundabouts), so match the meeting, not just the pair.
+        const back = other.conflicts.find((o) => o.other === c.id && Math.abs(o.s - k.otherS) < 1e-5 && Math.abs(o.otherS - k.s) < 1e-5);
         expect(back, `${c.id} vs ${k.other}`).toBeDefined();
-        expect(back!.s).toBeCloseTo(k.otherS, 5);
+        expect(back!.kind).toBe(k.kind);
       }
     }
+    // On a roundabout, two long ways round overlap twice: both meetings are recorded.
+    const rb = [...net.nodes.values()].find((n) => n.roundabout)!;
+    const multi = rb.connectorIds.map((id) => net.connectors.get(id)!).some((c) => new Set(c.conflicts.map((k) => k.other)).size < c.conflicts.length);
+    expect(multi).toBe(true);
     // Opposing straights on Main Street at B3 never conflict; a turn across oncoming does.
     const b3 = net.nodes.get('B3')!;
     const conns = b3.connectorIds.map((id) => net.connectors.get(id)!);

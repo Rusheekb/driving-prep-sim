@@ -186,6 +186,16 @@ export function createTraffic(ctx: SimContext, opts: TrafficOptions = {}): Traff
     } else if (loc.kind === 'junction' && loc.connector) {
       connector = loc.connector;
       s = loc.s;
+      // At the mouth of a junction every path out of a lane starts in the same place, so the
+      // nearest one says nothing yet: other drivers read the learner's indicator instead.
+      if (s < 6) {
+        const want = p.indicator === 'left' || p.indicator === 'right' ? p.indicator : 'straight';
+        const signalled = lanes.get(connector.from)!.connectors.map((id) => connectors.get(id)!).find((c) => c.turn === want);
+        if (signalled) {
+          connector = signalled;
+          s = Math.min(s, signalled.length);
+        }
+      }
     }
     const speed = Math.abs(p.vehicle.speed);
     playerStill = speed < 0.3 ? playerStill + 1 / 60 : 0;

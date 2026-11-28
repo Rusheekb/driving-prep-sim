@@ -147,6 +147,8 @@ export function drive(o: DriveOptions): Step {
   let lastRoute = -1;
   let offRouteSaid = false;
   let started = false;
+  /** Index in `o.via` of the road that `legs[0]` is on. */
+  let viaBase = 0;
 
   function locate(e: StepEnv): void {
     const cur = currentLane(e);
@@ -156,6 +158,20 @@ export function drive(o: DriveOptions): Step {
       if (j >= 0) {
         idx = j;
         started = true;
+        return;
+      }
+      // In another lane of a road on the route (after a lane change): carry on from this lane.
+      let hop = viaBase;
+      for (let i = 0; i < idx; i++) if (legs[i]!.connectorId !== null) hop++;
+      for (let k = hop; k + 1 < o.via.length; k++) {
+        if (o.via[k] !== cur.lane.from || o.via[k + 1] !== cur.lane.to) continue;
+        const replan = routeThroughNodes(e.net, o.via.slice(k), cur.lane.id);
+        if (!replan) break;
+        legs = replan;
+        idx = 0;
+        viaBase = k;
+        started = true;
+        destLane = legs[legs.length - 1]!.laneId;
         return;
       }
       // Not on the planned route.
@@ -179,10 +195,11 @@ export function drive(o: DriveOptions): Step {
   return {
     label: o.label ?? 'Drive',
     enter(e) {
-      const planned = routeThroughNodes(e.net, o.via);
+      const planned = routeThroughNodes(e.net, o.via, currentLane(e)?.lane.id);
       if (!planned) throw new Error(`No route through ${o.via.join(' → ')}`);
       legs = planned;
       idx = 0;
+      viaBase = 0;
       started = false;
       destLane = legs[legs.length - 1]!.laneId;
       destS = o.endS ?? e.net.lanes.get(destLane)!.length * 0.5;
