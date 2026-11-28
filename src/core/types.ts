@@ -269,6 +269,8 @@ export interface JurisdictionFacts {
   seatbeltNote: string;
   /** e.g. '15½', '17' */
   minLearnerAge: string;
+  /** Set to false where there is no learner permit at all (you learn only with an instructor); `minLearnerAge` is then the earliest age to start. */
+  hasLearnerPermit?: boolean;
   /** Minimum age to drive unsupervised (provisional/probationary counts). */
   minSoloAge: string;
   schoolZoneNote: string;

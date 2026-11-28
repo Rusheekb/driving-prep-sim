@@ -106,28 +106,26 @@ export const homeScreen: ScreenFactory = (app) => {
 
 function regionPicker(app: App, onPick: () => void): HTMLElement {
   const current = app.settings.get().jurisdictionId;
+  // One grid for every region; the country is named on the card where a country has several.
   return h(
     'div',
     { class: 'll-stack' },
-    ...JURISDICTION_GROUPS.map((g) =>
-      section(
-        `${g.flag} ${g.country}`,
-        h(
-          'div',
-          { class: 'll-grid' },
-          ...g.profiles.map((p) =>
-            card({
-              title: p.name,
-              text: describeRegion(p),
-              media: h('span', { class: 'll-card__icon ll-home__flag', 'aria-hidden': 'true' }, p.flag),
-              highlight: p.id === current,
-              badge: p.id === current ? chip('Selected', 'good', 'check') : null,
-              onClick: () => {
-                app.settings.set({ jurisdictionId: p.id, speedUnit: 'auto' });
-                onPick();
-              },
-            }),
-          ),
+    h(
+      'div',
+      { class: 'll-grid' },
+      ...JURISDICTION_GROUPS.flatMap((g) =>
+        g.profiles.map((p) =>
+          card({
+            title: p.name,
+            text: `${g.profiles.length > 1 || p.country !== p.name ? `${p.country} · ` : ''}Drive on the ${p.drivingSide} · ${p.speedUnit === 'mph' ? 'mph' : 'km/h'}`,
+            media: h('span', { class: 'll-card__icon ll-home__flag', 'aria-hidden': 'true' }, p.flag),
+            highlight: p.id === current,
+            badge: p.id === current ? chip('Selected', 'good', 'check') : null,
+            onClick: () => {
+              app.settings.set({ jurisdictionId: p.id, speedUnit: 'auto' });
+              onPick();
+            },
+          }),
         ),
       ),
     ),

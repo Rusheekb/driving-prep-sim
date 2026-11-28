@@ -36,7 +36,9 @@ export const JURISDICTION_GROUPS: readonly { country: string; flag: string; prof
 
 /** Best default profile for a browser locale such as 'en-GB' (pure; pass `navigator.language`). */
 export function guessJurisdictionId(locale: string | undefined): string {
-  const region = (locale ?? '').split('-')[1]?.toUpperCase();
+  const [language, tag] = (locale ?? '').split('-');
+  // A bare language such as 'de' still says something about where the driver probably is.
+  const region = tag?.toUpperCase() ?? ({ de: 'DE', hi: 'IN', ga: 'IE' } as Record<string, string>)[(language ?? '').toLowerCase()];
   if (region) {
     const match = JURISDICTIONS.find((p) => p.countryCode === region);
     if (match) return match.id;

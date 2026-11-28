@@ -86,6 +86,7 @@ export const GB: JurisdictionProfile = {
   },
   roadTest: {
     officialName: 'Practical Driving Test',
+    // DVSA examiner guidance DT1: the whole test takes 38 to 40 minutes. GOV.UK: "You'll drive for around 35 minutes."
     typicalDurationMin: 40,
     scoring: {
       style: 'fault_count',
@@ -114,8 +115,8 @@ export const GB: JurisdictionProfile = {
       'Failing the eyesight check, which ends the test before you drive.',
     ],
     overview: [
-      'Around 40 minutes of driving on a mix of roads and traffic conditions. The test is the same for manual and automatic cars.',
-      'You drive independently by following a sat nav, traffic signs or both. Since November 2025 this can last for most or all of the drive. Going off route is not a fault in itself.',
+      'The test takes about 40 minutes in all, with around 35 minutes of driving in a mix of road and traffic conditions, but not on motorways. It is the same for manual and automatic cars.',
+      'You drive independently for 20 to 35 minutes by following a sat nav, traffic signs or both. Since 24 November 2025 this can last for the whole drive. Going off route is not a fault in itself.',
       'You are asked to pull over and move off several times, including from behind a parked vehicle and possibly on a hill.',
       'One reversing exercise, and in some tests an emergency stop.',
       'The examiner marks driving faults, serious faults and dangerous faults.',
@@ -128,7 +129,7 @@ export const GB: JurisdictionProfile = {
     passMark: 43,
     timeLimitMin: 57,
     notes:
-      'You must also pass a hazard perception part in the same sitting: 14 video clips with 15 developing hazards, pass mark 44 out of 75. You need to pass both parts. The pass certificate lasts 2 years and you need it to book the driving test.',
+      'Three of the 50 questions are about a short video clip. You must also pass a hazard perception part in the same sitting: 14 video clips with 15 developing hazards, pass mark 44 out of 75. You need to pass both parts. The pass certificate lasts 2 years and you need it to book the driving test.',
   },
   facts: {
     bacLimit: 0.08,
@@ -168,7 +169,7 @@ export const GB: JurisdictionProfile = {
       },
       {
         title: 'Learner rules',
-        text: 'Learners must show L plates (D plates are also allowed in Wales) and be supervised by someone aged 21 or over who has held a full licence for that type of car for at least 3 years. Learners may only use motorways with an approved driving instructor in a dual-control car. You can drive a car at 16 if you get the enhanced rate of the mobility part of PIP (or Adult Disability Payment in Scotland).',
+        text: 'Learners must show L plates (D plates are also allowed in Wales) and be supervised by someone aged 21 or over who has held a full licence for that type of car for at least 3 years. Learners may only use motorways with an approved driving instructor in a dual-control car. You can learn to drive a car at 16 if you get the higher or enhanced rate of the mobility part of PIP, or an equivalent benefit such as Adult Disability Payment in Scotland.',
       },
     ],
   },
@@ -208,5 +209,5 @@ export const GB: JurisdictionProfile = {
       url: 'https://www.legislation.gov.uk/wsi/2022/800/made',
     },
   ],
-  lastReviewed: '2026-11-10',
+  lastReviewed: '2026-11-28',
 };

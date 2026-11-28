@@ -294,7 +294,7 @@ export const rulesScreen: ScreenFactory = (app) => {
   return page(
     { title: `Local rules: ${p.name}`, subtitle: `From ${p.handbookName} and ${p.licensingAuthority}. Last reviewed ${p.lastReviewed}.`, onBack: () => app.back() },
     callout('info', 'info', 'A summary for practice. Laws change and details matter — always check the official handbook: ', h('a', { href: p.handbookUrl, target: '_blank', rel: 'noopener noreferrer', class: 'll-link' }, p.handbookName), '.'),
-    h('div', { class: 'll-stats' }, stat(p.drivingSide === 'left' ? 'Left' : 'Right', 'Side of the road'), stat(u, 'Speed unit'), stat(f.minLearnerAge, 'Learner age'), stat(f.minSoloAge, 'Solo age'), stat(`${f.bacLimit.toFixed(2)}%`, 'Alcohol limit')),
+    h('div', { class: 'll-stats' }, stat(p.drivingSide === 'left' ? 'Left' : 'Right', 'Side of the road'), stat(u, 'Speed unit'), stat(f.minLearnerAge, f.hasLearnerPermit === false ? 'Can start lessons' : 'Learner age'), stat(f.minSoloAge, 'Solo age'), stat(`${f.bacLimit.toFixed(2)}%`, 'Alcohol limit')),
     section(
       'Speed limits in this simulator',
       h('div', { class: 'll-panel' }, h('div', { class: 'll-limits' }, limit('Residential streets', p.speedLimits.residential), limit('Town roads', p.speedLimits.urban), limit('Main Street', p.speedLimits.arterial), limit('School zone', p.speedLimits.school)), h('p', { class: 'll-muted' }, `Typical posted limits for ${p.name}. ${f.schoolZoneNote}`)),

@@ -49,7 +49,7 @@ export const US_CA: JurisdictionProfile = {
       'Signal for at least the last 100 feet before a turn, and before every lane change. On a freeway, signal at least 5 seconds before changing lanes.',
       'With no stop or yield signs, the first vehicle to reach the intersection goes first. If you arrive together, yield to the vehicle on your right. At a T-intersection, traffic on the through road goes first.',
       'All-way stops work the same way: first to stop goes first, and in a tie the driver on the right goes first.',
-      'Pedestrians have the right-of-way in marked and unmarked crosswalks. Slow down and be ready to stop for anyone about to cross.',
+      'Pedestrians have the right-of-way in marked and unmarked crosswalks. Slow down and be ready to stop for anyone about to cross. If a pedestrian makes eye contact with you, they are ready to cross, so yield.',
       'Roundabouts: slow down, yield to traffic already in the roundabout, travel counter-clockwise and signal when you change lanes or exit.',
       'Headlights must be on when rain, snow or fog makes you use the wipers continuously, and from 30 minutes after sunset to 30 minutes before sunrise.',
       'The three-second rule is the minimum following distance. Leave more room in bad weather or behind large vehicles and motorcycles.',
@@ -88,6 +88,7 @@ export const US_CA: JurisdictionProfile = {
   },
   roadTest: {
     officialName: 'Behind-the-Wheel Drive Test',
+    // DMV Fast Facts FFDL 22: "Your driving test will last about 20 minutes."
     typicalDurationMin: 20,
     scoring: {
       style: 'fault_count',
@@ -111,7 +112,7 @@ export const US_CA: JurisdictionProfile = {
     automaticFailExamples: [
       'The examiner has to intervene, by word or by taking a control.',
       'Hitting a vehicle, person, animal or object you could have avoided, or driving over a curb or onto the sidewalk.',
-      'Not stopping fully at a stop sign, red light or flashing red light.',
+      'Going through a stop sign, a flashing red light or a right turn on red at more than a brisk walking pace (about 4 mph), or not waiting for green at a red light.',
       'Driving 10 mph over the limit, or 10 mph under it when conditions do not call for it.',
       'Changing lanes, merging, pulling from the curb or backing without checking mirrors and blind spot.',
       'Making another driver or a pedestrian brake or swerve, or blocking an intersection.',
@@ -133,7 +134,7 @@ export const US_CA: JurisdictionProfile = {
     passMark: 30,
     timeLimitMin: null,
     notes:
-      "Figures are for a first license at 18 or over. Applicants under 18 take a 46-question test and need 38 correct. The DMV's permit page gives the pass mark simply as 80% and does not list question counts, so check the DMV site for the current format. Multiple choice, based on the Driver's Handbook, three attempts per application. Minors wait 7 days to retake.",
+      "Multiple choice, based on the Driver's Handbook, with three attempts per application. Minors wait 7 days to retake. The DMV's current pages give the pass mark only as 80% and do not publish question counts. The counts used here are the long-reported figures for a first license at 18 or over (36 questions, 30 correct); applicants under 18 are reported to get 46 questions and need 38. Treat them as a guide and check the DMV site for the current format.",
   },
   facts: {
     bacLimit: 0.08,
@@ -154,7 +155,7 @@ export const US_CA: JurisdictionProfile = {
     extras: [
       {
         title: 'Move over, slow down',
-        text: 'When you approach a stopped emergency vehicle, tow truck or Caltrans vehicle showing flashing lights, move over a lane if it is safe. If you cannot, slow down.',
+        text: 'When you approach a stopped emergency vehicle, tow truck or road work vehicle showing flashing lights, move over a lane if it is safe. If you cannot, slow down. Since 1 January 2026 this also covers any stopped vehicle showing hazard lights or another warning device such as cones or flares.',
       },
       {
         title: 'Passing bicyclists',
@@ -208,10 +209,6 @@ export const US_CA: JurisdictionProfile = {
       url: 'https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/safe-driving/',
     },
     {
-      title: "Driver's Handbook, Section 9: Alcohol and Drugs",
-      url: 'https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/alcohol-and-drugs/',
-    },
-    {
       title: "Driver's Handbook, Section 3: The Testing Process",
       url: 'https://www.dmv.ca.gov/portal/handbook/california-driver-handbook/the-testing-process/',
     },
@@ -228,9 +225,13 @@ export const US_CA: JurisdictionProfile = {
       url: 'https://www.dmv.ca.gov/portal/uploads/2022/04/DL-32-2021-DPE-fully-accessible.pdf',
     },
     {
-      title: "DMV: Instruction and Learner's Permits",
-      url: 'https://www.dmv.ca.gov/portal/driver-licenses-identification-cards/instruction-permits/',
+      title: "DMV: Learner's Permits",
+      url: 'https://www.dmv.ca.gov/portal/driver-licenses-identification-cards/learners-permits/',
+    },
+    {
+      title: 'DMV Highlights New Laws in 2026 (school zone limit, Slow Down, Move Over)',
+      url: 'https://www.dmv.ca.gov/portal/news-and-media/dmv-highlights-new-laws-in-2026/',
     },
   ],
-  lastReviewed: '2026-11-10',
+  lastReviewed: '2026-11-28',
 };

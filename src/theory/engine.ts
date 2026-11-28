@@ -62,7 +62,9 @@ export function profileQuestions(p: JurisdictionProfile): Question[] {
   const pct = (v: number): string => `${v.toFixed(2)}%`;
 
   // Alcohol.
-  const bacs = [0.02, 0.03, 0.05, 0.08, 0.1].filter((v) => Math.abs(v - f.bacLimit) > 0.001);
+  // Wrong answers are one clearly lower figure and two higher ones. Several places attach penalties to a
+  // lower "warning" level too (0.05 in Ontario and New York), so common lower limits are never offered as wrong.
+  const bacs = [0.01, f.bacLimit + 0.02, f.bacLimit + 0.07].filter((v) => Math.abs(v - f.bacLimit) > 0.001);
   out.push(q('gen/bac', 'alcohol_drugs', `What is the legal blood alcohol limit for a fully licensed adult driver in ${p.name}?`, pct(f.bacLimit), bacs.slice(0, 3).map(pct), f.bacNote, ref));
   if (f.bacLimitNovice < f.bacLimit) {
     const opts = [0, 0.01, 0.02, 0.05, 0.08].filter((v) => Math.abs(v - f.bacLimitNovice) > 0.001 && v <= f.bacLimit + 0.001);
@@ -111,7 +113,14 @@ export function profileQuestions(p: JurisdictionProfile): Question[] {
   }
   out.push(q('gen/amber', 'rules_of_the_road', `What does a steady ${t.amber} ${t.trafficLight} mean?`, 'Stop, unless you are too close to stop safely', ['Speed up to clear the junction', 'Proceed with caution — you have priority', 'Stop only if pedestrians are crossing'], `${t.amber.charAt(0).toUpperCase() + t.amber.slice(1)} warns that red is next. Stop behind the line unless braking hard would be dangerous.`, ref));
   // Phones, seatbelts.
-  out.push(q('gen/phone', 'safe_driving', `Is it legal to hold and use a mobile phone while driving in ${p.name}?`, f.handheldPhoneBan ? 'No' : 'Yes, but it is strongly discouraged', f.handheldPhoneBan ? ['Yes, while stopped at traffic lights', 'Yes, for calls under one minute', 'Yes, below 20 ' + p.speedUnit] : ['No, never', 'Only on motorways', 'Only at night'], f.phoneNote, ref));
+  if (f.handheldPhoneBan) {
+    out.push(q('gen/phone', 'safe_driving', `Is it legal to hold and use a mobile phone while driving in ${p.name}?`, 'No', ['Yes, while stopped at traffic lights', 'Yes, for calls under one minute', 'Yes, below 20 ' + p.speedUnit], f.phoneNote, ref));
+  } else {
+    // No blanket hand-held ban: the law has too many partial bans (texting, young drivers, school zones) for a yes/no answer.
+    out.push(
+      q('gen/phone', 'safe_driving', 'Your phone rings while you are driving. What is the safest thing to do?', 'Leave it — pull over somewhere safe and legal if you need to answer', ['Answer, but keep the call short', 'Read the message at the next red light', 'Hold the phone low so it does not distract you'], `Any phone use takes your attention off the road. ${f.phoneNote}`, ref),
+    );
+  }
   if (r.headlightsInRain) {
     out.push(q('gen/lights-rain', 'conditions', 'It is raining hard enough that you need your wipers. What else should you switch on?', 'Dipped (low-beam) headlights', ['Hazard warning lights', 'Full-beam (high-beam) headlights', 'Nothing else'], 'When visibility is reduced, dipped headlights help others see you. Hazard lights are for when you are a hazard, not for rain.', ref));
   }
@@ -122,7 +131,12 @@ export function profileQuestions(p: JurisdictionProfile): Question[] {
   // Test facts.
   const kt = p.knowledgeTest;
   out.push(q('gen/knowledge-pass', 'vehicle_and_documents', `The ${kt.officialName} for a car ${t.license} has ${kt.questionCount} questions. How many must you answer correctly to pass?`, String(kt.passMark), [kt.passMark - 4, kt.passMark - 8, kt.questionCount].filter((n) => n > 0 && n !== kt.passMark).map(String), kt.notes, p.licensingAuthority));
-  out.push(q('gen/min-age', 'vehicle_and_documents', `What is the minimum age to hold a learner ${t.license} (permit) for a car in ${p.name}?`, f.minLearnerAge, ['14', '15', '16', '17', '18', '15½'].filter((a) => a !== f.minLearnerAge).slice(0, 3), `You can start learning at ${f.minLearnerAge} and drive unsupervised from ${f.minSoloAge}, subject to the licensing rules.`, p.licensingAuthority));
+  if (f.hasLearnerPermit === false) {
+    // No learner permit here: ask about driving on your own instead.
+    out.push(q('gen/min-age', 'vehicle_and_documents', `From what age may you drive a car unaccompanied in ${p.name}?`, f.minSoloAge, ['15', '16', '17', '18', '19', '21'].filter((a) => a !== f.minSoloAge).slice(0, 3), `You can drive on your own from ${f.minSoloAge}, subject to the licensing rules.`, p.licensingAuthority));
+  } else {
+    out.push(q('gen/min-age', 'vehicle_and_documents', `What is the minimum age to hold a learner ${t.license} (permit) for a car in ${p.name}?`, f.minLearnerAge, ['14', '15', '16', '17', '18', '15½'].filter((a) => a !== f.minLearnerAge).slice(0, 3), `You can start learning at ${f.minLearnerAge} and drive unsupervised from ${f.minSoloAge}, subject to the licensing rules.`, p.licensingAuthority));
+  }
   return out;
 }
 
